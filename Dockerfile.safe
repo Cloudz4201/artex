@@ -49,7 +49,7 @@ ARG PLAYWRIGHT_CLI_VERSION
 ARG PLAYWRIGHT_VERSION
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates ripgrep curl wget vim git jq unzip tzdata binutils \
+      ca-certificates ripgrep curl wget vim git jq unzip tzdata binutils gnupg \
       dnsutils iputils-ping netcat-openbsd inetutils-telnet whois nmap \
     && rm -rf /var/lib/apt/lists/*
 
@@ -88,6 +88,34 @@ RUN set -eux; \
     printf '#!/bin/sh\nexec python3 /opt/sqlmap/sqlmap.py "$@"\n' > /usr/local/bin/sqlmap; \
     chmod +x /usr/local/bin/sqlmap; \
     sqlmap --version
+
+# subfinder: another projectdiscovery release, same checksum-pinned pattern as above.
+RUN set -eux; \
+    case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
+      amd64) s=a39c3e5c7a26ef3c430915c4d6cbf7716a00f26769a75e9405aba796142eba37; a=amd64 ;; \
+      arm64) s=24913d49dddc1d3a5e99a4a7580da5be980959b9415b96f52c4f7f4124392190; a=arm64 ;; \
+      *) exit 1 ;; \
+    esac; \
+    cd /tmp; \
+    curl -fsSLo subfinder.zip "https://github.com/projectdiscovery/subfinder/releases/download/v2.17.0/subfinder_2.17.0_linux_$a.zip"; \
+    printf '%s  subfinder.zip\n' "$s" | sha256sum -c -; \
+    unzip -o subfinder.zip subfinder -d /usr/local/bin; \
+    rm subfinder.zip; \
+    subfinder -version
+
+# gobuster, masscan, hydra, nikto, wpscan: no individually-checksummed upstream
+# releases, so these come from Kali's own repo instead, trusted over TLS the same
+# way the checksums above are (Kali's documented key-install method has no
+# separate out-of-band fingerprint to check it against). Pinned low priority so
+# it only supplies packages asked for by name, never the base image's own.
+RUN set -eux; \
+    curl -fsSL https://archive.kali.org/archive-key.asc | gpg --dearmor -o /usr/share/keyrings/kali-archive-keyring.gpg; \
+    echo "deb [signed-by=/usr/share/keyrings/kali-archive-keyring.gpg] https://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware" > /etc/apt/sources.list.d/kali.list; \
+    printf 'Package: *\nPin: release a=kali-rolling\nPin-Priority: 100\n' > /etc/apt/preferences.d/kali.pref; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends -t kali-rolling gobuster masscan hydra nikto wpscan; \
+    rm -rf /var/lib/apt/lists/*; \
+    gobuster version; masscan --version; hydra -h >/dev/null; nikto -Version; wpscan --version >/dev/null
 
 # Bring Node 22 in from the pinned builder stage. COPY dereferences the npm/npx
 # symlinks, so recreate them against the copied node_modules tree.
