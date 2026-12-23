@@ -76,6 +76,19 @@ RUN set -eux; \
     rm nuclei.zip httpx.zip ffuf.tgz; \
     nuclei -version; httpx -version; ffuf -V
 
+# sqlmap has no release binaries to checksum; pin it by exact commit hash instead.
+# A git clone is content-addressed (objects are hashed by SHA-1), so asserting HEAD
+# equals this hash is the same guarantee a checksum gives the tools above.
+RUN set -eux; \
+    git clone --quiet https://github.com/sqlmapproject/sqlmap.git /opt/sqlmap; \
+    cd /opt/sqlmap; \
+    git checkout --quiet 0e3c13741aecc42dce4536d8a11d832c074d0fb5; \
+    [ "$(git rev-parse HEAD)" = "0e3c13741aecc42dce4536d8a11d832c074d0fb5" ]; \
+    rm -rf .git; \
+    printf '#!/bin/sh\nexec python3 /opt/sqlmap/sqlmap.py "$@"\n' > /usr/local/bin/sqlmap; \
+    chmod +x /usr/local/bin/sqlmap; \
+    sqlmap --version
+
 # Bring Node 22 in from the pinned builder stage. COPY dereferences the npm/npx
 # symlinks, so recreate them against the copied node_modules tree.
 COPY --from=web-builder /usr/local/bin/node /usr/local/bin/node
