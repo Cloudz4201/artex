@@ -53,6 +53,29 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       dnsutils iputils-ping netcat-openbsd inetutils-telnet whois nmap \
     && rm -rf /var/lib/apt/lists/*
 
+# Scanners the agents and the nuclei-scan skill expect, pinned by release checksum.
+ARG TARGETARCH
+RUN set -eux; \
+    case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
+      amd64) n=ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6; \
+             h=04c90929d8b20afec1ba859036beb86277cefa91e48adeff770137c9b37a9866; \
+             f=b2a3c725fcb9da175159682f54d6e9149f2905b00d84d155e7efc5d599975ceb; a=amd64 ;; \
+      arm64) n=8044e3d9768ba0a744b2872c1a87e813006f013da97ca9f50f7661a4203bec07; \
+             h=b31b6dab655705187cd739423125726f569286dbe11f320483e3352fa1a54e91; \
+             f=e2d712615d53da797ee929006e41f2df5a7960a5353133db9c150ddaa22ae4e8; a=arm64 ;; \
+      *) exit 1 ;; \
+    esac; \
+    cd /tmp; \
+    curl -fsSLo nuclei.zip "https://github.com/projectdiscovery/nuclei/releases/download/v3.11.1/nuclei_3.11.1_linux_$a.zip"; \
+    curl -fsSLo httpx.zip "https://github.com/projectdiscovery/httpx/releases/download/v1.13.1/httpx_1.13.1_linux_$a.zip"; \
+    curl -fsSLo ffuf.tgz "https://github.com/ffuf/ffuf/releases/download/v2.3.0/ffuf_2.3.0_linux_$a.tar.gz"; \
+    printf '%s  %s\n' "$n" nuclei.zip "$h" httpx.zip "$f" ffuf.tgz | sha256sum -c -; \
+    unzip -o nuclei.zip nuclei -d /usr/local/bin; \
+    unzip -o httpx.zip httpx -d /usr/local/bin; \
+    tar -xzf ffuf.tgz -C /usr/local/bin ffuf; \
+    rm nuclei.zip httpx.zip ffuf.tgz; \
+    nuclei -version; httpx -version; ffuf -V
+
 # Bring Node 22 in from the pinned builder stage. COPY dereferences the npm/npx
 # symlinks, so recreate them against the copied node_modules tree.
 COPY --from=web-builder /usr/local/bin/node /usr/local/bin/node
